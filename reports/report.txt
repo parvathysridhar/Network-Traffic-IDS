@@ -1,0 +1,93 @@
+
+Traffic Summary
+====================
+TCP packets: 10
+UDP packets: 0
+ICMP packets: 0
+Other Packets: 0
+Total bytes: 4033
+Average packet size: 403.3 bytes
+
+Source IP Statistics
+====================
+51.11.192.52 -> 3 packets
+10.144.7.81 -> 5 packets
+2401:4900:360b:35d2:4029:ac4:5d58:7416 -> 1 packets
+2603:1040:a06:6:: -> 1 packets
+
+Most Used Source Port
+====================
+Port: 52830
+Packets: 5
+
+Most Active Source IP
+====================
+IP: 10.144.7.81
+Packets: 5
+
+Destination IP Statistics
+====================
+10.144.7.81 -> 3 packets
+51.11.192.52 -> 5 packets
+2603:1040:a06:6:: -> 1 packets
+2401:4900:360b:35d2:4029:ac4:5d58:7416 -> 1 packets
+
+Most Active Destination IP
+====================
+IP: 51.11.192.52
+Packets: 5
+
+Destination Port Statistics
+====================
+52830 -> 3 packets
+443 -> 6 packets
+52812 -> 1 packets
+
+Most Used Destination Port
+====================
+Port: 443
+Packets: 6
+
+===== TRAFFIC MONITORING SUMMARY =====
+Total Packets: 10
+Total Bytes: 4033
+Average Packet Size: 403.3 bytes
+Top Source IP: 10.144.7.81
+Top Destination IP: 51.11.192.52
+Top Source Port: 52830
+Top Destination Port: 443
+
+Protocol Distribution
+====================
+TCP: 10 packets (100.0%)
+UDP: 0 packets (0.0%)
+ICMP: 0 packets (0.0%)
+Other: 0 packets (0.0%)
+
+TCP Source Ports
+====================
+Port 443: 4 packets - HTTPS
+Port 52830: 5 packets - Ephemeral
+Port 52812: 1 packets - Ephemeral
+
+TCP Destination Ports
+====================
+Port 52830: 3 packets - Ephemeral
+Port 443: 6 packets - HTTPS
+Port 52812: 1 packets - Ephemeral
+
+UDP Source Ports
+====================
+
+UDP Destination Ports
+====================
+
+
+INTRUSION DETECTION SUMMARY
+===========================
+Total Source IPs Monitored: 4
+Port Scan Alerts: 0
+High Packet Activity Alerts: 0
+Repeated TCP Connection Alerts: 0
+Total Alerts: 0
+Overall Status: No threshold-based alerts detected 
