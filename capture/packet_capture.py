@@ -2,6 +2,21 @@ from scapy.all import sniff, IP, IPv6, TCP, UDP, ICMP
 from io import StringIO
 from contextlib import redirect_stdout
 from pathlib import Path 
+from detection.detection import (
+    detect_port_scan,
+    detect_high_packet_activity,
+    detect_repeated_tcp_connections,
+    detect_syn_flood,
+    detect_udp_flood 
+)
+from detection.detection import (
+    log_alert,
+    get_sorted_alerts,
+    alerts,
+    logged_alerts,
+    ALERT_COOLDOWN_SECONDS,
+    SEVERITY_PRIORITY
+)  
 import time
 from config import (
     PORT_SCAN_THRESHOLD,
@@ -19,10 +34,7 @@ tcp_count = 0
 udp_count = 0
 icmp_count = 0
 other_count = 0
-total_bytes = 0
-packet_filter = "TCP" 
-packet_filter = "UDP" 
-packet_filter = "ICMP" 
+total_bytes = 0 
 packet_filter = "ALL"  
 
 
@@ -32,15 +44,7 @@ packet_filter = "ALL"
 source_ip_count = {}
 destination_ip_count = {}
 source_port_count = {}
-# Centralized IDS alert storage
-alerts = [] 
-# Alert severity priorities
-SEVERITY_PRIORITY = {
-    "LOW": 1,
-    "MEDIUM": 2,
-    "HIGH": 3,
-    "CRITICAL": 4
-} 
+# Centralized IDS alert storage  
 destination_port_count = {}
 tcp_source_port_count = {}
 tcp_destination_port_count = {}
@@ -51,6 +55,8 @@ repeated_connection_attempts = {}
 source_ip_port_timestamps = {}
 # SYN flood-like activity detection 
 source_ip_syn_timestamps = {} 
+# UDP flood-like activity detection
+source_ip_udp_timestamps = {} 
 
 
 def identify_port(port):
@@ -105,30 +111,6 @@ def check_suspicious_port(port):
     else:
         return None  
 
-def log_alert(alert_type, source_ip, severity, details):
-
-    alert = {
-    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}", 
-    "alert_type": alert_type,
-    "source_ip": source_ip,
-    "severity": severity,
-    "priority": SEVERITY_PRIORITY.get(severity, 0),
-    "details": details
-    } 
-    alerts.append(alert)
-
-    print("\nWARNING:", alert_type)
-    print("Source IP:", source_ip)
-    print("Severity:", severity)
-    print("Details:", details) 
-
-def get_sorted_alerts():
-
-    return sorted(
-        alerts,
-        key=lambda alert: alert["priority"],
-        reverse=True
-    )
 
 def generate_alert_summary():
 
@@ -216,18 +198,27 @@ def process_packet(packet):
         if source_ip not in source_ip_ports:
             source_ip_ports[source_ip] = set()
 
+        is_trusted_ip = source_ip in TRUSTED_IPS
+        
         # Count packets from each source IP
         if source_ip in source_ip_count:
             source_ip_count[source_ip] += 1
         else:
             source_ip_count[source_ip] = 1
+
+        detect_high_packet_activity(
+            source_ip,
+            source_ip_count[source_ip],
+            is_trusted_ip
+        )
+
         if destination_ip in destination_ip_count:
             destination_ip_count[destination_ip] += 1
         else:
             destination_ip_count[destination_ip] = 1
 
     # Identify protocol and ports
-    is_trusted_ip = source_ip in TRUSTED_IPS
+    
     if TCP in packet:
         tcp_count += 1
 
@@ -253,33 +244,21 @@ def process_packet(packet):
             port
             for timestamp, port in source_ip_port_timestamps[source_ip]
         } 
-        if not is_trusted_ip and len(recent_unique_ports) > PORT_SCAN_THRESHOLD:
-            log_alert(
-              "Possible Port Scanning",
-               source_ip,
-               "HIGH",
-                f"{len(recent_unique_ports)} unique destination ports detected within {PORT_SCAN_TIME_WINDOW} seconds"
-            ) 
+        detect_port_scan(
+              source_ip,
+              recent_unique_ports,
+              is_trusted_ip
+        ) 
         tcp_flags = packet[TCP].flags 
         # Detect possible SYN-flood-like activity
+        # Detect possible SYN-flood-like activity
+        # Detect possible SYN-flood-like activity
         if source_ip is not None and "S" in str(tcp_flags) and "A" not in str(tcp_flags):
-            if source_ip not in source_ip_syn_timestamps:
-                source_ip_syn_timestamps[source_ip] = [] 
-
-            source_ip_syn_timestamps[source_ip].append(current_time)
-
-            source_ip_syn_timestamps[source_ip] = [
-            timestamp
-            for timestamp in source_ip_syn_timestamps[source_ip]
-            if current_time - timestamp <= SYN_TIME_WINDOW
-        ] 
-
-        if not is_trusted_ip and len(source_ip_syn_timestamps[source_ip]) > SYN_PACKET_THRESHOLD:
-            log_alert(
-               "Possible SYN-flood-like Activity",
+            detect_syn_flood(
                 source_ip,
-                "CRITICAL",
-                f"{len(source_ip_syn_timestamps[source_ip])} SYN packets detected within {SYN_TIME_WINDOW} seconds"
+                current_time,
+                is_trusted_ip,
+                source_ip_syn_timestamps
             ) 
         # Track initial TCP connection attempts
         if source_ip is not None and "S" in str(tcp_flags) and "A" not in str(tcp_flags):
@@ -288,6 +267,12 @@ def process_packet(packet):
             repeated_connection_attempts[connection_key] = (
                 repeated_connection_attempts.get(connection_key, 0) + 1
             )
+            detect_repeated_tcp_connections(
+                source_ip,
+                dst_port,
+                repeated_connection_attempts[(source_ip, dst_port)],
+                is_trusted_ip
+            ) 
         print("Source Port:", src_port)
         print("Destination Port:", dst_port)
         print("TCP Flags:", tcp_flags) 
@@ -312,6 +297,14 @@ def process_packet(packet):
         print("Protocol: UDP")
         src_port = packet[UDP].sport
         dst_port = packet[UDP].dport
+        if source_ip is not None:
+            current_time = time.time()
+            detect_udp_flood(
+                source_ip,
+                current_time,
+                is_trusted_ip,
+                source_ip_udp_timestamps
+            )
         source_ip_ports[source_ip].add(dst_port)
         print("Protocol: UDP")
         print("Source Port:", src_port)
@@ -335,7 +328,26 @@ def process_packet(packet):
     print("Packet Length:", len(packet), "bytes")
     print("====================")
 
+def start_capture(stop_event=None):
 
+    print("Starting Network Traffic Capture...")
+
+    if stop_event is None:
+        sniff(
+            prn=process_packet,
+            store=False
+        )
+
+    else:
+        while not stop_event.is_set():
+
+            sniff(
+                prn=process_packet,
+                store=False,
+                timeout=1,
+                stop_filter=lambda packet: stop_event.is_set()
+            )
+    
 # Capture 10 packets
 if __name__ == "__main__":
 
@@ -352,40 +364,24 @@ if __name__ == "__main__":
     for ip, records in source_ip_port_timestamps.items():
         unique_ports = set() 
 
-    for timestamp, port in records:
-        unique_ports.add(port)
+        for timestamp, port in records:
+            unique_ports.add(port)
 
-    if ip not in TRUSTED_IPS and len(unique_ports) > PORT_SCAN_THRESHOLD:
-        log_alert(
-           "Possible Port Scanning",
-           ip,
-           "HIGH",
-           f"{len(unique_ports)} unique destination ports detected within {PORT_SCAN_TIME_WINDOW} seconds"
-        ) 
-        print("Source IP:", ip) 
-        print("Unique destination ports:", len(ports)) 
+        if ip not in TRUSTED_IPS and len(unique_ports) > PORT_SCAN_THRESHOLD:
+            log_alert(
+               "Possible Port Scanning",
+                ip,
+                "HIGH",
+                f"{len(unique_ports)} unique destination ports detected within {PORT_SCAN_TIME_WINDOW} seconds"
+            ) 
+            print("Source IP:", ip) 
+            print("Unique destination ports:", len(unique_ports)) 
     print("\nHigh Packet Activity Detection")
     print("===============================")
 
-    for ip, count in source_ip_count.items():
-        if ip not in TRUSTED_IPS and count > PACKET_ACTIVITY_THRESHOLD:
-            log_alert(
-               "High Packet Activity",
-               ip,
-               "MEDIUM",
-               f"{count} packets detected"
-            ) 
     print("\nRepeated TCP Connection Detection")
     print("==================================")
 
-    for (ip, port), count in repeated_connection_attempts.items():
-        if ip not in TRUSTED_IPS and count > REPEATED_CONNECTION_THRESHOLD:
-            log_alert(
-               "Repeated TCP Connection Attempts",
-               ip,
-               "MEDIUM",
-               f"{count} connection attempts to destination port {port}"
-            ) 
     # Calculate traffic statistics
     total_packets = tcp_count + udp_count + other_count + icmp_count
     if total_packets > 0:

@@ -1,0 +1,387 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Traffic IDS Dashboard</title>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background-color: #101827;
+            color: white;
+        }
+
+        header {
+            background-color: #1e293b;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .container {
+            padding: 25px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+        }
+
+        .card {
+            background-color: #1e293b;
+            padding: 25px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .card h3 {
+            color: #94a3b8;
+        }
+
+        .card p {
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .section {
+            background-color: #1e293b;
+            padding: 20px;
+            margin-top: 25px;
+            border-radius: 10px;
+        }
+
+        @media (max-width: 800px) {
+            .stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+.alert {
+    background-color: #2a2a2a;
+    padding: 15px;
+    margin: 12px 0;
+    border-radius: 8px;
+    border-left: 5px solid;
+}
+
+.alert.LOW {
+    border-color: #3b82f6;
+}
+
+.alert.MEDIUM {
+    border-color: #eab308;
+}
+
+.alert.HIGH {
+    border-color: #f97316;
+}
+
+.alert.CRITICAL {
+    border-color: #ef4444;
+}
+
+.alert h3 {
+    color: white;
+    margin-top: 0;
+}
+
+.alert p {
+    color: #dddddd;
+    margin: 6px 0;
+}
+
+    </style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>  
+</head>
+
+<body>
+
+    <header>
+        <h1>Network Traffic Monitoring</h1>
+        <p>Intrusion Detection System Dashboard</p>
+
+        <p id="monitor-status">🟢 Live Monitoring Active</p>
+        <p>Last Updated: <span id="last-updated">Waiting...</span></p>
+    </header>
+
+    <div class="container">
+
+    <div class="stats">
+
+        <div class="card">
+            <h3>Total Packets</h3>
+            <p id="total_packets">{{ total_packets }}</p>
+        </div>
+
+        <div class="card">
+            <h3>TCP Packets</h3>
+            <p id="tcp_count">{{ tcp_count }}</p>
+        </div>
+
+        <div class="card">
+            <h3>UDP Packets</h3>
+            <p id="udp_count">{{ udp_count }}</p>
+        </div>
+
+        <div class="card">
+            <h3>ICMP Packets</h3>
+            <p id="icmp_count">{{ icmp_count }}</p>
+        </div>
+
+        <section class="chart-section">
+            <h2>Network Traffic Distribution</h2>
+            <canvas id="trafficChart"></canvas>
+        </section> 
+        <section class="chart-section">
+            <h2>Protocol-wise Traffic Percentage</h2>
+
+                <p>TCP: <span id="tcp_percentage">0%</span></p>
+                <p>UDP: <span id="udp_percentage">0%</span></p>
+                <p>ICMP: <span id="icmp_percentage">0%</span></p>
+        </section> 
+        <section class="chart-section">
+            <h2>Network Packet Activity Over Time</h2>
+            <canvas id="activityChart"></canvas>
+            <section class="chart-section">
+                <h2>Source IP Monitoring</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Source IP Address</th>
+                <th>Packet Count</th>
+            </tr>
+        </thead>
+
+        <tbody id="source-ip-table">
+            <tr>
+                <td colspan="2">Waiting for data...</td>
+            </tr>
+        </tbody>
+    </table>
+</section> 
+        </section> 
+    </div>
+
+    <div class="section">
+        <h2>Network Traffic Statistics</h2>
+        <p>Total Data Transferred: <span id="total_bytes">{{ total_bytes }}</span> bytes</p>
+    </div> 
+
+    
+<div class="section">
+    <h2>Security Alerts</h2>
+    <label for="severity-filter">Filter by Severity:</label>
+    <select id="severity-filter" onchange="updateAlerts()">
+        <option value="ALL">All Alerts</option>
+        <option value="LOW">LOW</option>
+        <option value="MEDIUM">MEDIUM</option>
+        <option value="HIGH">HIGH</option>
+        <option value="CRITICAL">CRITICAL</option>
+    </select> 
+
+    <div id="alerts-container">
+        {% for alert in alerts %}
+            <div class="alert {{ alert['severity'] }}">
+                <h3>{{ alert['alert_type'] }}</h3>
+                <p><strong>Source IP:</strong> {{ alert['source_ip'] }}</p>
+                <p><strong>Severity:</strong> {{ alert['severity'] }}</p>
+                <p><strong>Details:</strong> {{ alert['details'] }}</p>
+                <p><strong>Time:</strong> {{ alert['timestamp'] }}</p>
+            </div>
+        {% else %}
+            <p>No alerts to display.</p>
+        {% endfor %}
+    </div>
+</div> 
+
+<script>
+    const ctx = document.getElementById('trafficChart');
+
+    const trafficChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: ['TCP', 'UDP', 'ICMP'],
+            datasets: [{
+               label: 'Packet Count',
+               data: [0, 0, 0],
+               borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+               legend: {
+                   position: 'bottom'
+            }
+        }
+    }
+});
+
+// Initialize packet activity line chart
+const activityCtx = document.getElementById('activityChart');
+
+const activityChart = new Chart(activityCtx, {
+    type: 'line',
+
+    data: {
+        labels: [],
+        datasets: [{
+            label: 'Total Packets',
+            data: [],
+            borderWidth: 2,
+            tension: 0.3
+        }]
+    },
+
+    options: {
+        responsive: true,
+        scales: {
+            y: {
+                beginAtZero: true
+            }
+        }
+    }
+}); 
+
+    // Store packet activity history 
+    let packetLabels = [];
+    let packetData = [];
+    async function updateStats() {
+
+        const response = await fetch('/stats');
+        const data = await response.json();
+        console.log("STATS API RESPONSE:", data); 
+        // Record current packet activity
+        const currentTime = new Date().toLocaleTimeString();
+
+        const totalPackets = data.total_packets; 
+        console.log("Total packets received:", totalPackets);
+        console.log("Packet history:", packetData); 
+
+        packetLabels.push(currentTime);
+        packetData.push(totalPackets);
+
+        // Keep only the latest 10 readings
+        if (packetLabels.length > 10) {
+            packetLabels.shift();
+            packetData.shift();
+        }
+
+        document.getElementById('total_packets').textContent = data.total_packets;
+        document.getElementById('tcp_count').textContent = data.tcp_count;
+        document.getElementById('udp_count').textContent = data.udp_count;
+        document.getElementById('icmp_count').textContent = data.icmp_count;
+        document.getElementById('total_bytes').textContent = data.total_bytes;
+        // Update traffic chart
+        trafficChart.data.datasets[0].data = [
+            data.tcp_count,
+            data.udp_count,
+            data.icmp_count
+        ]; 
+
+        trafficChart.update();
+        // Update packet activity line chart
+        activityChart.data.labels = packetLabels;
+        activityChart.data.datasets[0].data = packetData;
+        activityChart.update(); 
+        console.log("Chart dataset:", activityChart.data.datasets[0].data); 
+        // Calculate protocol-wise percentages
+        const total = data.tcp_count + data.udp_count + data.icmp_count;
+        const tcpPercentage = total > 0 ? (data.tcp_count / total) * 100 : 0;
+        const udpPercentage = total > 0 ? (data.udp_count / total) * 100 : 0;
+        const icmpPercentage = total > 0 ? (data.icmp_count / total) * 100 : 0;
+
+        // Display percentages
+        document.getElementById('tcp_percentage').textContent =
+                tcpPercentage.toFixed(2) + '%';
+
+        document.getElementById('udp_percentage').textContent =
+                udpPercentage.toFixed(2) + '%';
+
+        document.getElementById('icmp_percentage').textContent =
+                icmpPercentage.toFixed(2) + '%';
+
+        // Update last refreshed time
+        document.getElementById('last-updated').textContent =
+                new Date().toLocaleTimeString();
+        } 
+
+        async function updateSourceIPs() {
+
+            const response = await fetch('/source-ips');
+            const data = await response.json();
+            const table = document.getElementById('source-ip-table');
+
+            table.innerHTML = '';
+
+            for (const [ip, count] of Object.entries(data)) {
+
+                const row = document.createElement('tr');
+
+                row.innerHTML = `
+                <td>${ip}</td>
+                <td>${count}</td>
+              `;
+
+              table.appendChild(row);
+            }
+
+            if (Object.keys(data).length === 0) {
+                table.innerHTML = `
+                <tr>
+                    <td colspan="2">No source IP data available</td>
+                </tr>
+              `;
+            } 
+        }
+
+    setInterval(updateStats, 2000);
+    updateStats();
+    setInterval(updateSourceIPs, 2000);
+    updateSourceIPs(); 
+
+    async function updateAlerts() {
+
+    const response = await fetch('/alerts');
+    const alerts = await response.json();
+
+    const container = document.getElementById('alerts-container');
+    const selectedSeverity = document.getElementById('severity-filter').value;
+    const filteredAlerts = selectedSeverity === 'ALL'
+        ? alerts
+        : alerts.filter(alert =>
+            alert.severity === selectedSeverity
+        );
+
+    if (filteredAlerts.length === 0) {
+        container.innerHTML = '<p>No alerts to display.</p>';
+        return;
+    }
+
+    container.innerHTML = '';
+
+    filteredAlerts.forEach(alert => { 
+
+        const alertDiv = document.createElement('div');
+        alertDiv.className = `alert ${alert.severity}`; 
+        alertDiv.innerHTML = `
+            <h3>${alert.alert_type}</h3>
+            <p><strong>Source IP:</strong> ${alert.source_ip}</p>
+            <p><strong>Severity:</strong> ${alert.severity}</p>
+            <p><strong>Details:</strong> ${alert.details}</p>
+            <p><strong>Time:</strong> ${alert.timestamp}</p>
+        `;
+
+        container.appendChild(alertDiv);
+    });
+} 
+setInterval(updateAlerts, 2000);
+updateAlerts(); 
+</script> 
+</body>
+</html>

@@ -1,6 +1,8 @@
 import time
+from unittest.mock import patch
 import config 
-from scapy.all import IP, TCP
+from capture.packet_capture import alerts, logged_alerts, log_alert 
+from scapy.all import IP, TCP , UDP
 from contextlib import redirect_stdout
 from io import StringIO
 from capture import packet_capture as ids
@@ -195,7 +197,7 @@ def test_actual_high_packet_activity():
     print("Actual high packet activity test passed!") 
 
 def test_time_window_port_scan():
-
+    
     ids.source_ip_port_timestamps.clear()
 
     source_ip = "192.0.2.10"
@@ -245,6 +247,9 @@ def test_old_ports_excluded_from_time_window():
     print("Old port exclusion test passed!") 
 
 def test_actual_time_window_port_scan():
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+
 
     ids.alerts.clear()
     ids.source_ip_count.clear()
@@ -277,6 +282,7 @@ def test_actual_time_window_port_scan():
 def test_syn_flood_detection():
 
     ids.alerts.clear()
+    ids.logged_alerts.clear()
     ids.source_ip_syn_timestamps.clear()
     ids.repeated_connection_attempts.clear()
 
@@ -476,7 +482,264 @@ def test_alert_summary():
 
     print("Alert summary test passed!") 
 
+
+def test_alert_deduplication():
+    alerts.clear()
+    logged_alerts.clear()
+
+    log_alert(
+        "Possible Port Scanning",
+        "192.0.2.10",
+        "HIGH",
+        "11 unique destination ports detected"
+    )
+
+    # Log the exact same alert again
+    log_alert(
+        "Possible Port Scanning",
+        "192.0.2.10",
+        "HIGH",
+        "11 unique destination ports detected"
+    )
+
+    assert len(alerts) == 1
+
+    print("Alert deduplication test passed!") 
+
+
+def test_alert_cooldown():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+
+    with patch("capture.packet_capture.time.time") as mock_time:
+
+        mock_time.return_value = 1000
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.10",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 1
+
+        # Same alert after 20 seconds
+        mock_time.return_value = 1020
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.10",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 1
+
+        # Same alert after 65 seconds
+        mock_time.return_value = 1065
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.10",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 2
+
+    print("Alert cooldown test passed!")
+
+
+def test_alert_cooldown_exact_boundary():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+
+    with patch("capture.packet_capture.time.time") as mock_time:
+
+        mock_time.return_value = 1000
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.10",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 1
+
+        # Exactly 60 seconds later
+        mock_time.return_value = 1060
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.10",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 2
+
+    print("Exact cooldown boundary test passed!")
+
+
+def test_cooldown_different_source_ip():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+
+    with patch("capture.packet_capture.time.time") as mock_time:
+
+        mock_time.return_value = 1000
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.10",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 1
+
+        # Different IP after only 20 seconds
+        mock_time.return_value = 1020
+
+        ids.log_alert(
+            "Possible Port Scanning",
+            "192.0.2.11",
+            "HIGH",
+            "11 ports detected"
+        )
+
+        assert len(ids.alerts) == 2
+
+    print("Different source IP cooldown test passed!")
+
+def test_udp_flood_detection():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+    ids.source_ip_udp_timestamps.clear()
+
+    source_ip = "192.0.2.70"
+    destination_ip = "192.0.2.80"
+
+    output = StringIO()
+
+    with redirect_stdout(output):
+        for attempt in range(51):
+
+            packet = (
+                IP(src=source_ip, dst=destination_ip)
+                / UDP(
+                    sport=53000 + attempt,
+                    dport=53
+                )
+            )
+
+            ids.process_packet(packet)
+
+    assert "WARNING: Possible UDP Flood-like Activity" in output.getvalue()
+
+    assert any(
+        alert["alert_type"] == "Possible UDP Flood-like Activity"
+        for alert in ids.alerts
+    )
+
+    print("UDP flood detection test passed!")  
+
+def test_udp_flood_boundary():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+    ids.source_ip_udp_timestamps.clear()
+
+    source_ip = "192.0.2.90"
+    destination_ip = "192.0.2.100"
+
+    output = StringIO()
+
+    with redirect_stdout(output):
+        for attempt in range(50):
+
+            packet = (
+                IP(src=source_ip, dst=destination_ip)
+                / UDP(
+                    sport=54000 + attempt,
+                    dport=53
+                )
+            )
+
+            ids.process_packet(packet)
+
+    assert "WARNING: Possible UDP Flood-like Activity" not in output.getvalue()
+
+    print("UDP flood boundary test passed!") 
+
+def test_udp_time_window():
+    
+    ids.source_ip_udp_timestamps.clear()
+
+    source_ip = "192.0.2.110"
+    current_time = time.time()
+
+    # Add 51 old timestamps (outside the 10-second window)
+    ids.source_ip_udp_timestamps[source_ip] = [
+        current_time - 20
+        for _ in range(51)
+    ]
+
+    # Add one recent timestamp
+    ids.source_ip_udp_timestamps[source_ip].append(current_time)
+
+    # Keep only timestamps within the configured time window
+    recent_timestamps = [
+        timestamp
+        for timestamp in ids.source_ip_udp_timestamps[source_ip]
+        if current_time - timestamp <= config.UDP_TIME_WINDOW
+    ]
+
+    assert len(recent_timestamps) == 1
+    print("UDP time-window test passed!") 
+
+def test_trusted_ip_suppresses_udp_alert():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+    ids.source_ip_udp_timestamps.clear()
+
+    source_ip = "127.0.0.1"
+    destination_ip = "192.0.2.120"
+
+    output = StringIO()
+
+    with redirect_stdout(output):
+        for attempt in range(51):
+
+            packet = (
+                IP(src=source_ip, dst=destination_ip)
+                / UDP(
+                    sport=55000 + attempt,
+                    dport=53
+                )
+            )
+
+            ids.process_packet(packet)
+
+    assert "WARNING: Possible UDP Flood-like Activity" not in output.getvalue()
+
+    assert not any(
+        alert["alert_type"] == "Possible UDP Flood-like Activity"
+        and alert["source_ip"] == source_ip
+        for alert in ids.alerts
+    )
+
+    print("Trusted IP UDP suppression test passed!")
+
 if __name__ == "__main__":
+    test_alert_deduplication()   
 
     # Port scan tests
     test_port_scan_detection()
@@ -500,6 +763,12 @@ if __name__ == "__main__":
     test_syn_flood_detection()
     test_syn_flood_boundary()
 
+    # UDP flood tests
+    test_udp_flood_detection()
+    test_udp_flood_boundary()
+    test_udp_time_window()
+    test_trusted_ip_suppresses_udp_alert() 
+    
     # Configuration and trusted IP tests
     test_configurable_thresholds()
     test_trusted_ip_suppresses_syn_alert()
@@ -509,3 +778,7 @@ if __name__ == "__main__":
     test_alert_sorting() 
     test_alert_timestamp_precision() 
     test_alert_summary() 
+    test_alert_cooldown() 
+    test_alert_cooldown_exact_boundary()
+    test_cooldown_different_source_ip() 
+    
