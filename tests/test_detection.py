@@ -2,7 +2,7 @@ import time
 from unittest.mock import patch
 import config 
 from capture.packet_capture import alerts, logged_alerts, log_alert 
-from scapy.all import IP, TCP , UDP
+from scapy.all import IP, TCP , UDP , ICMP 
 from contextlib import redirect_stdout
 from io import StringIO
 from capture import packet_capture as ids
@@ -704,6 +704,86 @@ def test_udp_time_window():
     assert len(recent_timestamps) == 1
     print("UDP time-window test passed!") 
 
+def test_icmp_flood_detection():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+    ids.source_ip_icmp_timestamps.clear()
+
+    source_ip = "192.0.2.120"
+    destination_ip = "192.0.2.130"
+
+    output = StringIO()
+
+    with redirect_stdout(output):
+        for attempt in range(config.ICMP_PACKET_THRESHOLD + 1):
+
+            packet = (
+                IP(src=source_ip, dst=destination_ip)
+                / ICMP()
+            )
+
+            ids.process_packet(packet)
+
+    assert "WARNING: Possible ICMP Flood-like Activity" in output.getvalue()
+
+    assert any(
+        alert["alert_type"] == "Possible ICMP Flood-like Activity"
+        for alert in ids.alerts
+    )
+
+    print("ICMP flood detection test passed!") 
+
+def test_icmp_flood_boundary():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+    ids.source_ip_icmp_timestamps.clear()
+
+    source_ip = "192.0.2.140"
+    destination_ip = "192.0.2.150"
+
+    output = StringIO()
+
+    with redirect_stdout(output):
+        for attempt in range(config.ICMP_PACKET_THRESHOLD):
+
+            packet = (
+                IP(src=source_ip, dst=destination_ip)
+                / ICMP()
+            )
+
+            ids.process_packet(packet)
+
+    assert "WARNING: Possible ICMP Flood-like Activity" not in output.getvalue()
+
+    print("ICMP flood boundary test passed!") 
+
+def test_icmp_time_window():
+
+    ids.source_ip_icmp_timestamps.clear()
+
+    source_ip = "192.0.2.160"
+    current_time = time.time()
+
+    # Add old timestamps outside the configured time window
+    ids.source_ip_icmp_timestamps[source_ip] = [
+        current_time - 20
+        for _ in range(51)
+    ]
+
+    # Process one recent ICMP timestamp
+    ids.detect_icmp_flood(
+        source_ip,
+        current_time,
+        False,
+        ids.source_ip_icmp_timestamps
+    )
+
+    assert len(ids.source_ip_icmp_timestamps[source_ip]) == 1
+
+    print("ICMP time-window test passed!") 
+
 def test_trusted_ip_suppresses_udp_alert():
 
     ids.alerts.clear()
@@ -738,6 +818,37 @@ def test_trusted_ip_suppresses_udp_alert():
 
     print("Trusted IP UDP suppression test passed!")
 
+def test_trusted_ip_suppresses_icmp_alert():
+
+    ids.alerts.clear()
+    ids.logged_alerts.clear()
+    ids.source_ip_icmp_timestamps.clear()
+
+    source_ip = "127.0.0.1"
+    destination_ip = "192.0.2.120"
+
+    output = StringIO()
+
+    with redirect_stdout(output):
+        for attempt in range(config.ICMP_PACKET_THRESHOLD + 1):
+
+            packet = (
+                IP(src=source_ip, dst=destination_ip)
+                / ICMP()
+            )
+
+            ids.process_packet(packet)
+
+    assert "WARNING: Possible ICMP Flood-like Activity" not in output.getvalue()
+
+    assert not any(
+        alert["alert_type"] == "Possible ICMP Flood-like Activity"
+        and alert["source_ip"] == source_ip
+        for alert in ids.alerts
+    )
+
+    print("Trusted IP ICMP suppression test passed!") 
+
 if __name__ == "__main__":
     test_alert_deduplication()   
 
@@ -768,7 +879,11 @@ if __name__ == "__main__":
     test_udp_flood_boundary()
     test_udp_time_window()
     test_trusted_ip_suppresses_udp_alert() 
-    
+
+    test_icmp_flood_detection()
+    test_icmp_flood_boundary()
+    test_icmp_time_window()
+    test_trusted_ip_suppresses_icmp_alert() 
     # Configuration and trusted IP tests
     test_configurable_thresholds()
     test_trusted_ip_suppresses_syn_alert()

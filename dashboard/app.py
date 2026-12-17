@@ -59,6 +59,7 @@ def home():
         ids.tcp_count +
         ids.udp_count +
         ids.icmp_count +
+        ids.arp_count + 
         ids.other_count
     )
 
@@ -68,6 +69,7 @@ def home():
         tcp_count=ids.tcp_count,
         udp_count=ids.udp_count,
         icmp_count=ids.icmp_count,
+        arp_count= ids.arp_count, 
         other_count=ids.other_count,
         total_bytes=ids.total_bytes,
         alerts=ids.get_sorted_alerts()
@@ -85,6 +87,7 @@ def get_stats():
         ids.tcp_count +
         ids.udp_count +
         ids.icmp_count +
+        ids.arp_count + 
         ids.other_count
     )
 
@@ -93,6 +96,7 @@ def get_stats():
         "tcp_count": ids.tcp_count,
         "udp_count": ids.udp_count,
         "icmp_count": ids.icmp_count,
+        "arp_count": ids.arp_count, 
         "total_bytes": ids.total_bytes
     })
 
@@ -100,7 +104,17 @@ def get_stats():
 @app.route("/alerts")
 def get_alerts():
 
-    return jsonify(ids.get_sorted_alerts())
+    return jsonify(ids.get_sorted_alerts()) 
+
+@app.route('/demo-alerts')
+def demo_alerts():
+
+    ids.log_alert("Demo LOW Alert", "192.0.2.10", "LOW", "Demonstration alert")
+    ids.log_alert("Demo MEDIUM Alert", "192.0.2.11", "MEDIUM", "Demonstration alert")
+    ids.log_alert("Demo HIGH Alert", "192.0.2.12", "HIGH", "Demonstration alert")
+    ids.log_alert("Demo CRITICAL Alert", "192.0.2.13", "CRITICAL", "Demonstration alert")
+
+    return "All four demonstration alerts generated!" 
 
 
 if __name__ == "__main__":

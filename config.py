@@ -14,6 +14,9 @@ REPEATED_CONNECTION_THRESHOLD = 10
 # UDP flood-like detection
 UDP_PACKET_THRESHOLD = 50
 UDP_TIME_WINDOW = 10 
+# ICMP flood-like detection
+ICMP_PACKET_THRESHOLD = 50
+ICMP_TIME_WINDOW = 10 
 # Trusted IP addresses excluded from detection alerts
 TRUSTED_IPS = [
     "127.0.0.1"

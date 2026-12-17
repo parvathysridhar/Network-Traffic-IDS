@@ -1,4 +1,4 @@
-from scapy.all import sniff, IP, IPv6, TCP, UDP, ICMP
+from scapy.all import sniff, IP, IPv6, TCP, UDP, ICMP , ARP
 from io import StringIO
 from contextlib import redirect_stdout
 from pathlib import Path 
@@ -7,8 +7,9 @@ from detection.detection import (
     detect_high_packet_activity,
     detect_repeated_tcp_connections,
     detect_syn_flood,
-    detect_udp_flood 
-)
+    detect_udp_flood,
+    detect_icmp_flood
+) 
 from detection.detection import (
     log_alert,
     get_sorted_alerts,
@@ -33,12 +34,10 @@ from config import (
 tcp_count = 0
 udp_count = 0
 icmp_count = 0
+arp_count = 0 
 other_count = 0
 total_bytes = 0 
 packet_filter = "ALL"  
-
-
-
 
 # Source IP counter
 source_ip_count = {}
@@ -57,7 +56,7 @@ source_ip_port_timestamps = {}
 source_ip_syn_timestamps = {} 
 # UDP flood-like activity detection
 source_ip_udp_timestamps = {} 
-
+source_ip_icmp_timestamps = {} 
 
 def identify_port(port):
     common_ports = {
@@ -154,7 +153,7 @@ def generate_alert_summary():
 
 
 def process_packet(packet):
-    global tcp_count, udp_count, icmp_count, other_count, total_bytes
+    global tcp_count, udp_count, icmp_count, arp_count, other_count, total_bytes
     global tcp_source_port_count, tcp_destination_port_count
     global udp_source_port_count, udp_destination_port_count
     global packet_filter
@@ -321,6 +320,24 @@ def process_packet(packet):
         icmp_count += 1
 
         print("Protocol: ICMP")
+
+        if source_ip is not None:
+            current_time = time.time()
+            detect_icmp_flood(
+                source_ip,
+                current_time,
+                is_trusted_ip,
+                source_ip_icmp_timestamps
+            ) 
+    elif ARP in packet:
+        arp_count += 1
+        print("Protocol: ARP")
+        print("Source IP:", packet[ARP].psrc)
+        print("Source MAC:", packet[ARP].hwsrc)
+        print("Destination IP:", packet[ARP].pdst)
+        print("Destination MAC:", packet[ARP].hwdst)
+        print("ARP Operation:", packet[ARP].op)
+
     else:
         other_count += 1
 

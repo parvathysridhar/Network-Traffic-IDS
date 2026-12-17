@@ -7,7 +7,9 @@ from config import (
     SYN_TIME_WINDOW,
     SYN_PACKET_THRESHOLD,
     UDP_PACKET_THRESHOLD,
-    UDP_TIME_WINDOW
+    UDP_TIME_WINDOW,
+    ICMP_PACKET_THRESHOLD, 
+    ICMP_TIME_WINDOW
 ) 
 alerts = []
 logged_alerts = {}
@@ -148,4 +150,25 @@ def detect_udp_flood(source_ip, current_time, is_trusted_ip, source_ip_udp_times
             source_ip,
             "HIGH",
             f"{len(source_ip_udp_timestamps[source_ip])} UDP packets detected within {UDP_TIME_WINDOW} seconds"
+        ) 
+
+def detect_icmp_flood(source_ip, current_time, is_trusted_ip, source_ip_icmp_timestamps):
+
+    if source_ip not in source_ip_icmp_timestamps:
+        source_ip_icmp_timestamps[source_ip] = []
+
+    source_ip_icmp_timestamps[source_ip].append(current_time)
+
+    source_ip_icmp_timestamps[source_ip] = [
+        timestamp
+        for timestamp in source_ip_icmp_timestamps[source_ip]
+        if current_time - timestamp <= ICMP_TIME_WINDOW
+    ]
+
+    if not is_trusted_ip and len(source_ip_icmp_timestamps[source_ip]) > ICMP_PACKET_THRESHOLD:
+        log_alert(
+            "Possible ICMP Flood-like Activity",
+            source_ip,
+            "HIGH",
+            f"{len(source_ip_icmp_timestamps[source_ip])} ICMP packets detected within {ICMP_TIME_WINDOW} seconds"
         ) 

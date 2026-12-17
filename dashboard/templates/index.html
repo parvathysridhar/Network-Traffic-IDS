@@ -132,6 +132,11 @@
             <p id="icmp_count">{{ icmp_count }}</p>
         </div>
 
+        <div class="card">
+            <h3>ARP Packets</h3>
+           <p id="arp_count">{{ arp_count }}</p>
+        </div> 
+
         <section class="chart-section">
             <h2>Network Traffic Distribution</h2>
             <canvas id="trafficChart"></canvas>
@@ -142,6 +147,7 @@
                 <p>TCP: <span id="tcp_percentage">0%</span></p>
                 <p>UDP: <span id="udp_percentage">0%</span></p>
                 <p>ICMP: <span id="icmp_percentage">0%</span></p>
+                <p>ARP: <span id="arp_percentage">0%</span></p> 
         </section> 
         <section class="chart-section">
             <h2>Network Packet Activity Over Time</h2>
@@ -201,22 +207,27 @@
 
 <script>
     const ctx = document.getElementById('trafficChart');
-
     const trafficChart = new Chart(ctx, {
         type: 'doughnut',
         data: {
-            labels: ['TCP', 'UDP', 'ICMP'],
+            labels: ['TCP', 'UDP', 'ICMP', 'ARP'],
             datasets: [{
                label: 'Packet Count',
-               data: [0, 0, 0],
-               borderWidth: 1
+               data: [0, 0, 0, 0],
+               backgroundColor: [
+                   '#36A2EB',  // TCP - Blue
+                   '#FF6384',  // UDP - Pink
+                   '#FF9F40',  // ICMP - Orange
+                   '#9966FF'   // ARP - Purple 
+                ],
+                borderWidth: 1
             }]
         },
         options: {
-            responsive: true,
-            plugins: {
-               legend: {
-                   position: 'bottom'
+           responsive: true,
+           plugins: {
+              legend: {
+                  position: 'bottom'
             }
         }
     }
@@ -276,12 +287,14 @@ const activityChart = new Chart(activityCtx, {
         document.getElementById('tcp_count').textContent = data.tcp_count;
         document.getElementById('udp_count').textContent = data.udp_count;
         document.getElementById('icmp_count').textContent = data.icmp_count;
+        document.getElementById('arp_count').textContent = data.arp_count; 
         document.getElementById('total_bytes').textContent = data.total_bytes;
         // Update traffic chart
         trafficChart.data.datasets[0].data = [
             data.tcp_count,
             data.udp_count,
-            data.icmp_count
+            data.icmp_count,
+            data.arp_count 
         ]; 
 
         trafficChart.update();
@@ -291,10 +304,11 @@ const activityChart = new Chart(activityCtx, {
         activityChart.update(); 
         console.log("Chart dataset:", activityChart.data.datasets[0].data); 
         // Calculate protocol-wise percentages
-        const total = data.tcp_count + data.udp_count + data.icmp_count;
+        const total = data.tcp_count + data.udp_count + data.icmp_count + data.arp_count; 
         const tcpPercentage = total > 0 ? (data.tcp_count / total) * 100 : 0;
         const udpPercentage = total > 0 ? (data.udp_count / total) * 100 : 0;
         const icmpPercentage = total > 0 ? (data.icmp_count / total) * 100 : 0;
+        const arpPercentage = total > 0 ? (data.arp_count / total) * 100 : 0; 
 
         // Display percentages
         document.getElementById('tcp_percentage').textContent =
@@ -305,6 +319,9 @@ const activityChart = new Chart(activityCtx, {
 
         document.getElementById('icmp_percentage').textContent =
                 icmpPercentage.toFixed(2) + '%';
+        
+        document.getElementById('arp_percentage').textContent =
+                arpPercentage.toFixed(2) + '%';
 
         // Update last refreshed time
         document.getElementById('last-updated').textContent =
